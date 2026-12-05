@@ -62,12 +62,23 @@ independent of the release label.
 | `land` | 8–14 | `land-polygons-complete-4326` | none: fill and coastline stroke |
 | `water` | 8–14 | `natural=water`, `waterway=riverbank`, `landuse=reservoir/basin`, `water=reservoir/basin/water` | `name`, `water` |
 | `wetland` | 8–14 | `natural=wetland` + mangrove/tidalflat/saltmarsh | `type=wetland`, `category`, `name` |
-| `sea_area` | 8–14 | `place=sea`, `natural=bay`; polygons labelled at a point on surface | `category`, `name`, `name:zh`, `name:zh-Hans` |
+| `sea_area` | 8–14 | named `place=sea`, `natural=bay/strait`, or `seamark:type=sea_area` polygons as one point on surface; existing non-polygon `place=sea` and `natural=bay` features | `category`, `name`, `name:zh`, `name:zh-Hans`, `seamark:name`, `seamark:national_name` |
 | `landuse` | 8–12 | `landuse`, `leisure`, `natural` mapped to wood/park/farmland/urban/industrial/beach; ≥ 2 px; merged by class per tile, then clipped to the tile's `land` | `class` |
 | `roads` | 8–12 | `highway=motorway(_link)` → highway; trunk/primary(_link) → major; secondary/tertiary(_link) → secondary from z11; merged by class per tile | `class` |
 | `peaks` | 11–12 | `natural=peak` nodes with a parseable `ele` | `ele` (integer m) |
 | `places` | 8–12 | named `place=island` polygons as an innermost point once ≥ 20 px; `place=town` nodes from z9, `village` from z11, `locality` at z12 | `kind`, `name` = `name:zh-Hans`, else `name:zh`, else `name` |
 | `depth` | 8–12 | `depth_product.py` (below) | `min` = band floor (20/30/50/100/200 m), cumulative polygons |
+
+The sea-area name point is selected from the full polygon before tiling, once
+per OSM feature even when multiple tags match. At each zoom only its owning
+tile carries it; encoding keeps the point inside that tile's half-open
+extent. The original `seamark` polygon, tags and clipping are unchanged.
+Polygon labels use `category` = `bay` or `strait` from `natural`, otherwise
+`sea` for `place=sea`, else `seamark:sea_area:category` or `sea`. The name
+keys are strings: the map and cell title can use `name:zh-Hans`, then `name:zh`,
+then `name`, where `name` is the first nonblank of `seamark:national_name`,
+OSM `name`, and `seamark:name`. The two original seamark name fields are kept
+when nonblank.
 
 The land-layer rules cover only what the App reads (its style draws
 `island` from z8, `town` z9, `village` z11, `locality` z12 and peaks from z11),

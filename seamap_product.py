@@ -61,7 +61,8 @@ FIELDS = {
     "land": {},
     "water": {"name": "String", "water": "String"},
     "wetland": {"type": "String", "category": "String", "name": "String"},
-    "sea_area": {"category": "String", "name": "String", "name:zh": "String", "name:zh-Hans": "String"},
+    "sea_area": {"category": "String", "name": "String", "name:zh": "String", "name:zh-Hans": "String",
+                 "seamark:name": "String", "seamark:national_name": "String"},
     "landuse": {"class": "String"}, "roads": {"class": "String"}, "peaks": {"ele": "Number"},
     "places": {"kind": "String", "name": "String"}, "depth": {"min": "Number"},
 }

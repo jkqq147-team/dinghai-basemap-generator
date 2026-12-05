@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.Polygon;
 import org.locationtech.jts.geom.util.GeometryFixer;
@@ -116,14 +117,59 @@ public final class SeamapCompiler implements Profile {
     return value == null ? null : value.toLowerCase().replace(';', '_').replace(' ', '_');
   }
 
-  private static String chineseName(SourceFeature source) {
-    for (String key : List.of("name:zh-Hans", "name:zh", "name")) {
+  private static String firstNonblank(SourceFeature source, String... keys) {
+    for (String key : keys) {
       String name = value(source, key);
       if (name != null && !name.isBlank()) {
         return name;
       }
     }
     return null;
+  }
+
+  /** The point's half-open tile owns it even after Planetiler's edge epsilon and MVT rounding. */
+  private static double insideLabelTile(double scaledCoordinate) {
+    double tile = Math.floor(scaledCoordinate);
+    double unit = 1d / 4096;
+    return Math.clamp(scaledCoordinate, tile + unit, tile + 1 - unit);
+  }
+
+  private static void seaArea(SourceFeature source, FeatureCollector features, String type, String place,
+    String natural) {
+    boolean bay = "bay".equals(natural);
+    boolean sea = "sea".equals(place);
+    if (!source.canBePolygon()) {
+      if (bay || sea) {
+        features.anyGeometry("sea_area").setZoomRange(MIN_ZOOM, MAX_ZOOM).setAttr("category", bay ? "bay" : "sea")
+          .inheritAttrsFromSource("name", "name:zh", "name:zh-Hans");
+      }
+      return;
+    }
+
+    boolean strait = "strait".equals(natural);
+    boolean seamarkArea = "sea_area".equals(type);
+    if (!(bay || sea || strait || seamarkArea)) {
+      return;
+    }
+    String hans = firstNonblank(source, "name:zh-Hans");
+    String zh = firstNonblank(source, "name:zh");
+    // The z8 cell-title reader looks at name:zh-Hans, name:zh, and name only.
+    String name = firstNonblank(source, "seamark:national_name", "name", "seamark:name");
+    if (hans == null && zh == null && name == null) {
+      return;
+    }
+    String seamarkCategory = seamarkArea ? firstNonblank(source, "seamark:sea_area:category") : null;
+    String category = bay ? "bay" : strait ? "strait" : sea || seamarkCategory == null ? "sea" : seamarkCategory;
+    // One full-geometry anchor per source feature even when several of the tags match.
+    features.pointOnSurface("sea_area").setZoomRange(MIN_ZOOM, MAX_ZOOM)
+      .setMinPixelSizeAtAllZooms(0).setBufferPixels(0)
+      .transformScaledGeometry(point -> {
+        Coordinate c = point.getCoordinate();
+        return GeoUtils.JTS_FACTORY.createPoint(new Coordinate(insideLabelTile(c.x), insideLabelTile(c.y)));
+      })
+      .setAttr("category", category).setAttr("name", name).setAttr("name:zh-Hans", hans).setAttr("name:zh", zh)
+      .setAttr("seamark:name", firstNonblank(source, "seamark:name"))
+      .setAttr("seamark:national_name", firstNonblank(source, "seamark:national_name"));
   }
 
   private static Feature copyTags(Feature feature, SourceFeature source) {
@@ -396,11 +442,7 @@ public final class SeamapCompiler implements Profile {
     }
 
     String place = value(source, "place");
-    if ("sea".equals(place) || "bay".equals(natural)) {
-      Feature feature = (source.canBePolygon() ? features.pointOnSurface("sea_area") : features.anyGeometry("sea_area"))
-        .setZoomRange(MIN_ZOOM, MAX_ZOOM).setAttr("category", "bay".equals(natural) ? "bay" : "sea");
-      feature.inheritAttrsFromSource("name", "name:zh", "name:zh-Hans");
-    }
+    seaArea(source, features, type, place, natural);
 
     String landClass = source.canBePolygon() ? landuse(source) : null;
     if (landClass != null) {
@@ -423,7 +465,7 @@ public final class SeamapCompiler implements Profile {
       }
     }
 
-    String name = chineseName(source);
+    String name = firstNonblank(source, "name:zh-Hans", "name:zh", "name");
     if (name != null && "island".equals(place) && source.canBePolygon()) {
       features.innermostPoint("places").setAttr("kind", "island").setAttr("name", name)
         .setZoomRange(MIN_ZOOM, LAND_MAX_ZOOM).setMinPixelSize(20).setBufferPixels(0);

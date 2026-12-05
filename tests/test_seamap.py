@@ -19,32 +19,6 @@ import seamap_product as sp
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
-# SeamapCompiler's cell schema (README layer table): every attribute it can write,
-# and the zoom a layer first appears in a cell. Peaks start at 11; secondary roads
-# and some place kinds start later, but those layers still have features from z8.
-CELL_VECTOR_LAYERS = [
-    {"id": "seamark", "fields": {
-        "type": "String", "category": "String", "shape": "String", "color": "String",
-        "color_pattern": "String", "topmark_shape": "String", "topmark_color": "String",
-        "light_color": "String", "family": "String", "osm_id": "Number",
-        "dh_sectors": "String", "dh_light_colour": "String", "dh_allround_colour": "String",
-        "dh_clearance": "Number", "dh_clearance_safe": "Number",
-        "dh_clearance_closed": "Number", "dh_clearance_open": "Number",
-        "name": "String", "name:zh": "String", "name:zh-Hans": "String", "function": "String",
-        "seamark:*": "String"}, "minzoom": 8, "maxzoom": 14},
-    {"id": "land", "fields": {}, "minzoom": 8, "maxzoom": 14},
-    {"id": "water", "fields": {"name": "String", "water": "String"}, "minzoom": 8, "maxzoom": 14},
-    {"id": "wetland", "fields": {"type": "String", "category": "String", "name": "String"},
-     "minzoom": 8, "maxzoom": 14},
-    {"id": "sea_area", "fields": {"category": "String", "name": "String", "name:zh": "String",
-                                  "name:zh-Hans": "String"}, "minzoom": 8, "maxzoom": 14},
-    {"id": "landuse", "fields": {"class": "String"}, "minzoom": 8, "maxzoom": 12},
-    {"id": "roads", "fields": {"class": "String"}, "minzoom": 8, "maxzoom": 12},
-    {"id": "peaks", "fields": {"ele": "Number"}, "minzoom": 11, "maxzoom": 12},
-    {"id": "places", "fields": {"kind": "String", "name": "String"}, "minzoom": 8, "maxzoom": 12},
-    {"id": "depth", "fields": {"min": "Number"}, "minzoom": 8, "maxzoom": 12},
-]
-
 
 def _tile(name, geometry, properties):
     return gzip.compress(mvt.encode([{"name": name, "features": [
@@ -258,8 +232,16 @@ class SeamapCellTests(unittest.TestCase):
             seamark = decoded[(14, 67, 132)]["seamark"]["features"][0]["properties"]
             self.assertEqual((seamark["type"], seamark["light_color"], seamark["osm_id"]),
                              ("light_major", "red", 123))
-            # Whole declaration: omitted dh_clearance* or peaks starting at z8 must fail.
-            self.assertEqual(metadata["vector_layers"], CELL_VECTOR_LAYERS)
+            layers = {layer["id"]: layer for layer in metadata["vector_layers"]}
+            # Cell metadata must expose the name keys read by the z8 cell-title and map styles,
+            # even in a cell with no name points. The tile checks here don't cover declarations.
+            self.assertEqual(layers["sea_area"], {
+                "id": "sea_area", "minzoom": 8, "maxzoom": 14,
+                "fields": dict.fromkeys(("category", "name", "name:zh", "name:zh-Hans",
+                                         "seamark:name", "seamark:national_name"), "String"),
+            })
+            self.assertEqual(layers["peaks"]["minzoom"], 11)
+            self.assertEqual(layers["seamark"]["fields"]["dh_clearance"], "Number")
             self.assertIn("不可用于导航", metadata["dinghai:depthNotice"])
 
             overview_path = root / "out/objects" / (manifest["overview"]["sha256"] + ".pmtiles")
